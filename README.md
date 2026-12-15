@@ -91,15 +91,19 @@ python -m koubo.setup
 
 ## 依赖与许可
 
-本仓库代码为 MIT。用到的第三方组件各自遵循其许可：
+本仓库代码为 MIT。用到的第三方组件各自遵循其许可，完整清单（版本、许可、源码地址）见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。要点：
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — Apache-2.0
-- [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) 模型 — 遵循上游模型许可，请自行确认
+- [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) 模型 — FunASR Model License v1.1，**再分发需标注来源与作者、保留模型名称**
 - FastAPI / Uvicorn / NumPy — MIT / BSD
-- FFmpeg — 不随本仓库分发，需自行安装，遵循其 LGPL/GPL 许可
+- FFmpeg — 不随源码仓库分发（绿色包内含 GPLv3 构建，许可见 `third_party/ffmpeg/LICENSE.txt`）
 
-模型不提交到仓库，由 `python -m koubo.setup` 从 HuggingFace 官方地址下载。
+模型不提交到仓库，由 `python -m koubo.setup` 从 HuggingFace 官方地址下载，
+下载时会在模型目录写入许可声明。
 
 ## 声明
 
 本项目是独立实现，与任何商业剪辑软件无关，未包含任何第三方软件的代码或素材。
+"自动剪气口 + 字幕 + 按句编辑" 属于通用剪辑需求；实现方式（同表达式剪音视频、token 级拆字）
+为本项目自行设计。

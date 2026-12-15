@@ -17,6 +17,25 @@ MIRRORS = [m for m in MIRRORS if m]
 FILES = {"model.int8.onnx": 200 * 1024 * 1024, "tokens.txt": 100 * 1024}
 DEST = Path(__file__).resolve().parent.parent / "models" / "sensevoice"
 
+NOTICE = """# SenseVoice 模型许可声明
+
+- 模型名称：SenseVoice Small（sherpa-onnx 导出格式）
+- 作者：FunAudioLLM / 阿里巴巴（Alibaba Group）
+- 许可：FunASR Model Open Source License Agreement v1.1
+- 许可全文：https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
+- 权重来源：https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
+
+按协议第 2.2 条，使用、复制、修改、分发本模型权重时，必须标注来源与作者，
+并保留模型名称 "SenseVoice"。请勿删除本文件。
+"""
+
+
+def _write_notice() -> None:
+    """在模型旁边留下许可声明，避免二次分发时丢失署名。"""
+    path = DEST / "LICENSE.md"
+    if not path.exists():
+        path.write_text(NOTICE, encoding="utf-8")
+
 
 def _download(url: str, dest: Path) -> bool:
     try:
@@ -40,6 +59,7 @@ def _download(url: str, dest: Path) -> bool:
 
 def main() -> int:
     DEST.mkdir(parents=True, exist_ok=True)
+    _write_notice()
     for name, min_size in FILES.items():
         dest = DEST / name
         if dest.exists() and dest.stat().st_size >= min_size * 0.5:
