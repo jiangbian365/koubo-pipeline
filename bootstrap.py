@@ -22,6 +22,13 @@ PORT = 8765
 URL = f"http://127.0.0.1:{PORT}"
 DEPS = ("sherpa_onnx", "fastapi", "uvicorn", "numpy", "multipart")
 
+# 依次尝试：国内镜像优先（国内用户几乎秒装），最后回落官方源
+PIP_INDEXES = [
+    ("https://mirrors.aliyun.com/pypi/simple/", "mirrors.aliyun.com"),
+    ("https://pypi.tuna.tsinghua.edu.cn/simple", "pypi.tuna.tsinghua.edu.cn"),
+    ("", ""),
+]
+
 
 def is_portable() -> bool:
     """绿色包模式：用包里自带的嵌入式 Python。"""
@@ -73,6 +80,20 @@ def venv_ok() -> bool:
     if not VENV_PY.exists():
         return False
     return run([VENV_PY, "-c", "import sys"], capture_output=True).returncode == 0
+
+
+def pip_install(packages: list[str]) -> bool:
+    """按镜像顺序装依赖，任何一个源成功就返回。"""
+    for index_url, host in PIP_INDEXES:
+        cmd = [VENV_PY, "-m", "pip", "install", *packages, "-q"]
+        if index_url:
+            cmd += ["-i", index_url, "--trusted-host", host]
+            info(f"       使用镜像 {host}")
+        else:
+            info("       使用官方 PyPI")
+        if run(cmd).returncode == 0:
+            return True
+    return False
 
 
 def make_venv() -> bool:
@@ -128,9 +149,9 @@ def main() -> int:
             info("[2/5] 安装依赖（首次较慢，约几分钟）...")
             run([VENV_PY, "-m", "pip", "install", "-U", "pip", "-q"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            r = run([VENV_PY, "-m", "pip", "install", "sherpa-onnx", "fastapi",
-                     "uvicorn[standard]", "python-multipart", "numpy", "-q"])
-            if r.returncode != 0 or not deps_ok(VENV_PY):
+            ok = pip_install(["sherpa-onnx", "fastapi", "uvicorn[standard]",
+                              "python-multipart", "numpy"])
+            if not ok or not deps_ok(VENV_PY):
                 info("[错误] 依赖安装失败，请检查网络后重试。可手动执行：")
                 info(f'       "{VENV_PY}" -m pip install sherpa-onnx fastapi uvicorn python-multipart numpy')
                 return 1

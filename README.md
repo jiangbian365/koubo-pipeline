@@ -17,11 +17,19 @@
 
 ## 快速开始（Windows）
 
+### 方式一：下载绿色包（最省事，不用装任何东西）
+
+到 [Releases](../../releases) 下载 `koubo-pipeline-win64.zip`，解压到任意目录，双击 `run.bat`。
+
+不需要 Python、不需要 ffmpeg、不需要联网（模型和解释器都在包里）。
+
+### 方式二：从源码跑
+
 1. 装 Python 3.10+（勾选 Add Python to PATH）
 2. 装 ffmpeg：`winget install Gyan.FFmpeg`
 3. 双击 `run.bat`
 
-脚本会自动建虚拟环境、装依赖、下模型（约 230MB，只需一次），然后打开 http://127.0.0.1:8765
+脚本会自动建虚拟环境、装依赖（自动尝试阿里云/清华镜像，失败回落官方源）、下模型（约 230MB，只需一次），然后打开 http://127.0.0.1:8765
 
 也可以手动跑：
 
@@ -62,6 +70,24 @@ xxx_剪辑决策.json           剪了哪些段、保留了哪些区间，可复
 ## 关于视频编码
 
 视频剪切无法用 `-c copy`，因为切点不落在关键帧上会出现黑帧和音画错位。本项目对画面和声音用同一条 `select` / `aselect` 表达式重编码，一次成片，不做中间文件拼接。
+
+## 常见问题
+
+**模型下载失败 / 很慢**
+模型默认从 HuggingFace 官方地址下载，国内网络可能连不上，`hf-mirror.com` 也时有不稳定。可以自己指定镜像：
+
+```bash
+set KOUBO_MODEL_URL=https://你的镜像根地址
+python -m koubo.setup
+```
+
+下载后把 `model.int8.onnx` 和 `tokens.txt` 放到 `models/sensevoice/` 即可，两个文件齐了就不会再下载。
+
+**没有独立显卡能不能用**
+能。硬编探测不到会自动回落 `libx264`（CPU 编码），只是慢一些，结果一样。
+
+**导出很慢**
+视频剪切必须重编码，无法 `-c copy`。有 NVIDIA/AMD/Intel 独显时会自动走硬件编码，快很多。
 
 ## 依赖与许可
 
