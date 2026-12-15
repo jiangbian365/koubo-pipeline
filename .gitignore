@@ -1,0 +1,35 @@
+# 运行产物
+work/
+dist/
+*.zip
+
+# 模型（用 python -m koubo.setup 下载，不要提交）
+models/
+
+# 本地环境与绿色包组件
+.venv/
+python/
+pylibs/
+ffmpeg/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 音视频与字幕产物
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.mov
+*.srt
+*.ass
