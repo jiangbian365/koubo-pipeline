@@ -75,6 +75,8 @@
   tr.mark td{background:#1a1630}
   .mk{display:inline-block;font-size:10px;color:#c3b3ff;border:1px solid #4a3d7a;
       border-radius:4px;padding:0 4px;margin-right:5px;vertical-align:1px}
+  .mk.warn{color:#ffcf6b;border-color:#5c4a1d}
+  .mini{width:auto!important;padding:7px 9px!important;font-size:12.5px}
   #mask{position:fixed;inset:0;background:#000a;display:flex;align-items:center;
         justify-content:center;z-index:50}
   #modal{background:var(--card);border:1px solid var(--line);border-radius:14px;
@@ -140,8 +142,13 @@
             <input type="number" id="maxChars" value="18" step="1" min="6" max="40">
           </div>
         </div>
-        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button id="btnAnalyze">重新分析</button>
+          <select id="cleanLevel" class="mini">
+            <option value="safe">标准（切句首）</option>
+            <option value="pure">保守（只删整句）</option>
+          </select>
+          <button class="ghost" id="btnClean">清理口癖</button>
           <button class="ghost" id="btnRestore">全部恢复</button>
         </div>
       </div>
@@ -327,6 +334,7 @@ function render(){
   if(pr.phase==='error'){ $('phase').style.color='var(--bad)'; } else { $('phase').style.color=''; }
 
   $('btnExport').disabled = !(pr.phase==='done');
+  $('btnClean').disabled = !(pr.phase==='done');
 
   // 自动阈值时把滑块同步到实际计算结果，让用户看得到用了多少
   if($('autoThr').checked && job.threshold){
@@ -410,7 +418,7 @@ function renderRows(){
     const txt = editing.has(i) ? editing.get(i) : s.text;
     html += `<tr class="speech ${cls}" data-i="${i}">
       <td class="t">${n}</td>
-      <td>${s.marker?'<span class="mk">切片点</span>':''}<span class="tag s">语音</span></td>
+      <td>${flagTag(s)}${s.marker?'<span class="mk">切片点</span>':''}<span class="tag s">语音</span></td>
       <td class="t">${fmt(s.start)} – ${fmt(s.end)}</td>
       <td class="t">${s.duration.toFixed(2)}s</td>
       <td class="txt" contenteditable="true" data-i="${i}">${escapeHtml(txt||'（无识别结果）')}</td>
@@ -445,6 +453,13 @@ function renderRows(){
 }
 
 function escapeHtml(s){ return (s||'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function flagTag(s){
+  if(s.flag === 'repeat') return '<span class="mk warn">疑似重复</span>';
+  if(s.flag === 'filler') return s.deleted ? '<span class="mk warn">口癖·已删</span>'
+                                           : '<span class="mk warn">已切口癖</span>';
+  return '';
+}
 
 async function toggleSeg(i){
   const s = job.segments[i]; if(!s) return;
@@ -583,6 +598,27 @@ $('btnAnalyze').onclick = async ()=>{
     body: JSON.stringify(params())
   });
   startPoll();
+};
+
+$('btnClean').onclick = async ()=>{
+  if(!job) return;
+  if(job.progress.phase !== 'done'){ toast('等分析完成再清理', true); return; }
+  $('btnClean').disabled = true;
+  const r = await fetch(`/api/jobs/${job.id}/clean`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({level: $('cleanLevel').value, repeat: true})
+  });
+  const data = await r.json();
+  if(!r.ok){ $('btnClean').disabled = false; return toast(data.detail || '清理失败', true); }
+  job = data.job;
+  editing.clear();
+  render();
+  const c = data.clean, parts = [];
+  if(c.pure) parts.push(`删掉整句口癖 ${c.pure} 段`);
+  if(c.head) parts.push(`切掉句首口头禅 ${c.head} 段`);
+  if(c.repeat) parts.push(`标记疑似重复 ${c.repeat} 段`);
+  toast(parts.length ? parts.join('，') : '没有发现口癖');
+  if(c.head) setTimeout(()=> toast('句首已切掉的需「重新分析」才能还原'), 2400);
 };
 
 $('btnRestore').onclick = async ()=>{

@@ -9,10 +9,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from koubo import edit, pipeline, render
+from koubo import edit, filler, pipeline, render
 from koubo.pipeline import Job, Params, WORK_ROOT
 
 ROOT = Path(__file__).resolve().parent
@@ -142,6 +142,24 @@ async def segment_op(job_id: str, payload: dict):
 
     job.outputs = []
     return job.to_dict()
+
+
+@app.post("/api/jobs/{job_id}/clean")
+async def clean_fillers(job_id: str, payload: dict = Body(default=None)):
+    """一键清理语气词 / 句首口头禅，并标记疑似重复的句子。"""
+    job = _get(job_id)
+    if job.progress.get("phase") in ("decode", "detect", "asr"):
+        raise HTTPException(409, "正在分析中，稍后再清理")
+
+    payload = payload or {}
+    level = str(payload.get("level", "safe"))
+    if level not in ("pure", "safe"):
+        raise HTTPException(400, f"未知力度 {level}")
+
+    stats = filler.clean(job.segments, level=level,
+                         repeat=bool(payload.get("repeat", True)))
+    job.outputs = []
+    return {"clean": stats, "job": job.to_dict()}
 
 
 @app.post("/api/jobs/{job_id}/export")

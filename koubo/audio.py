@@ -130,6 +130,7 @@ class Segment:
     note: str = ""
     tokens: list = None  # [[token, global_start, global_end], ...]
     marker: bool = False  # 切片点：导出时从这里开始新的一条
+    flag: str = ""       # filler=口癖已处理 / repeat=疑似重复
 
     @property
     def duration(self) -> float:
