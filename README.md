@@ -20,7 +20,7 @@
 
 ### 方式一：下载绿色包（最省事，不用装任何东西）
 
-下载 [koubo-pipeline-win64.zip](https://github.com/jiangbian365/koubo-pipeline/releases/download/v1.0.0/koubo-pipeline-win64.zip)（约 280MB），解压到任意目录，双击 `run.bat`。
+下载 [koubo-pipeline-win64.zip](https://github.com/jiangbian365/koubo-pipeline/releases/latest/download/koubo-pipeline-win64.zip)（约 280MB），解压到任意目录，双击 `run.bat`。
 
 不需要 Python、不需要 ffmpeg、不需要联网（模型和解释器都在包里）。
 
