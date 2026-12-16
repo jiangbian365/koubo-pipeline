@@ -1,17 +1,25 @@
 """成片合成：封面图/背景视频 + 音频 + 烧字幕。"""
 from __future__ import annotations
 
-import shutil
+import os
 import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
-from .audio import FFMPEG, ffmpeg_exists
+from .audio import FFMPEG
 
-ENCODERS = {
-    "auto": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"],
-    "libx264": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"],
-    "amd": ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "22"],
-}
+IS_WINDOWS = os.name == "nt"
+IS_LINUX = sys.platform.startswith("linux")
+
+# 软编保底：任何机器都能跑
+SOFT_FAST = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+SOFT_BEST = ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
+
+ENCODERS = {"auto": SOFT_FAST, "libx264": SOFT_FAST}
+if IS_WINDOWS:
+    ENCODERS["amd"] = ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
+                       "-qp_i", "20", "-qp_p", "22"]
 
 
 def _ass_path_for_filter(p: Path) -> str:
@@ -19,13 +27,12 @@ def _ass_path_for_filter(p: Path) -> str:
 
 
 def available_encoders() -> list[str]:
-    try:
-        out = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-    except Exception:
-        return ["libx264"]
+    """ffmpeg 里编译进来的编码器（只列能力，不验证硬件）。"""
     names = ["libx264"]
-    if "h264_amf" in out:
-        names.append("amd")
+    caps = _caps()
+    for hw in _hw_candidates():
+        if hw.name in caps and hw.name not in names:
+            names.append(hw.name)
     return names
 
 
@@ -75,21 +82,66 @@ def make_thumbnail(video: str | Path, out: str | Path, at: float = 1.0,
                    check=True, capture_output=True)
 
 
-ENCODERS_VIDEO = {
-    # 硬编：快，画质够用，适合口播
-    "fast": ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
-             "-qp_i", "20", "-qp_p", "22"],
-    # 软编：慢，画质更好
-    "best": ["-c:v", "libx264", "-preset", "medium", "-crf", "18"],
-}
+# ---------- 硬件编码探测 ----------
 
-# 换电脑时要能自动选到那台机器支持的硬编（NVIDIA / AMD / Intel）
-HW_ENCODERS = [
-    ("h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20"]),
-    ("h264_amf", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
-                  "-qp_i", "20", "-qp_p", "22"]),
-    ("h264_qsv", ["-c:v", "h264_qsv", "-global_quality", "20"]),
-]
+@dataclass(frozen=True)
+class HwEncoder:
+    """一个候选硬件编码器：设备参数 + 编码参数 + 帧上传滤镜。
+
+    不同平台 / 不同 ffmpeg 版本参数差异很大，所以只当候选，实跑一帧验证过才算数。
+    """
+    name: str
+    args: tuple
+    input_args: tuple = ()   # 放在 -i 之前的全局参数（如 -vaapi_device）
+    vf_tail: str = ""        # 接在滤镜链末尾（如 format=nv12,hwupload）
+
+
+def _vaapi_device() -> str | None:
+    """Linux 上找 VAAPI 渲染节点：AMD 与 Intel 核显都走这条路。"""
+    if not IS_LINUX:
+        return None
+    try:
+        nodes = sorted(Path("/dev/dri").glob("renderD*"))
+    except Exception:
+        return None
+    if not nodes:
+        return None
+    for p in nodes:
+        if os.access(p, os.R_OK | os.W_OK):
+            return str(p)
+    return str(nodes[0])
+
+
+def has_vaapi() -> bool:
+    return _vaapi_device() is not None
+
+
+def _hw_candidates() -> list[HwEncoder]:
+    """按平台列出候选，顺序即优先级。"""
+    out = [
+        HwEncoder("h264_nvenc",
+                  ("-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20")),
+    ]
+    if IS_WINDOWS:
+        out.append(HwEncoder("h264_amf",
+                             ("-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
+                              "-qp_i", "20", "-qp_p", "22")))
+        out.append(HwEncoder("h264_qsv",
+                             ("-c:v", "h264_qsv", "-global_quality", "20")))
+    elif IS_LINUX:
+        dev = _vaapi_device()
+        if dev:
+            # 新版 ffmpeg 要显式 rc_mode，旧版不认这个参数；两套都当候选，实跑决定
+            out.append(HwEncoder("h264_vaapi",
+                                 ("-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "20"),
+                                 input_args=("-vaapi_device", dev),
+                                 vf_tail="format=nv12,hwupload"))
+            out.append(HwEncoder("h264_vaapi",
+                                 ("-c:v", "h264_vaapi", "-qp", "20"),
+                                 input_args=("-vaapi_device", dev),
+                                 vf_tail="format=nv12,hwupload"))
+    return out
+
 
 _CAPS: str | None = None
 
@@ -105,27 +157,39 @@ def _caps() -> str:
     return _CAPS
 
 
-def hw_encoder() -> list[str] | None:
-    """挑当前机器真正能用的硬件编码器（光看列表不够，得实跑一帧验证）。"""
+_UNPROBED = object()
+_HW_CACHE: object = _UNPROBED
+
+
+def hw_encoder() -> HwEncoder | None:
+    """挑当前机器真正能用的硬件编码器。
+
+    光看 `ffmpeg -encoders` 列表不够——编码器编进去了，不代表这台机器的显卡能用。
+    所以每个候选用 256x256 黑帧实跑一帧，跑通了才算。
+    """
+    global _HW_CACHE
+    if _HW_CACHE is not _UNPROBED:
+        return _HW_CACHE  # type: ignore[return-value]
+
     caps = _caps()
-    for name, args in HW_ENCODERS:
-        if name not in caps:
+    for hw in _hw_candidates():
+        if hw.name not in caps:
             continue
-        test = [FFMPEG, "-v", "error", "-f", "lavfi", "-i",
-                "color=c=black:s=256x256:r=10", "-frames:v", "1",
-                *args, "-f", "null", "-"]
+        cmd = [FFMPEG, "-v", "error", *hw.input_args,
+               "-f", "lavfi", "-i", "color=c=black:s=256x256:r=10",
+               "-frames:v", "1"]
+        if hw.vf_tail:
+            cmd += ["-vf", hw.vf_tail]
+        cmd += [*hw.args, "-f", "null", "-"]
         try:
-            if subprocess.run(test, capture_output=True).returncode == 0:
-                return list(args)
+            if subprocess.run(cmd, capture_output=True).returncode == 0:
+                _HW_CACHE = hw
+                return hw
         except Exception:
             continue
+
+    _HW_CACHE = None
     return None
-
-
-def pick_encoder(quality: str) -> list[str]:
-    if quality == "best":
-        return list(ENCODERS_VIDEO["best"])
-    return hw_encoder() or list(ENCODERS_VIDEO["best"])
 
 
 def _select_expr(ranges: list[tuple[float, float]]) -> str:
@@ -140,7 +204,7 @@ def cut_video(src: str | Path, ranges: list[tuple[float, float]], out: str | Pat
     ranges: [(原始开始秒, 原始结束秒), ...]
     """
     src, out = Path(src), Path(out)
-    enc = pick_encoder(quality)
+    hw = hw_encoder() if quality != "best" else None
 
     expr = _select_expr(ranges)
     vf = f"[0:v]select='{expr}',setpts=N/(FRAME_RATE*TB)"
@@ -148,17 +212,23 @@ def cut_video(src: str | Path, ranges: list[tuple[float, float]], out: str | Pat
         vf += f",scale={scale}"
     vf += ",format=yuv420p"
     if subs_ass:
+        # 字幕必须先在 CPU 上烧进去，再上传到显卡（VAAPI 不能跑 libass）
         vf += f",ass='{_ass_path_for_filter(Path(subs_ass))}'"
+    if hw and hw.vf_tail:
+        vf += f",{hw.vf_tail}"
     vf += "[v]"
 
     af = f"[0:a]aselect='{expr}',asetpts=N/SR/TB[a]"
 
-    cmd = [FFMPEG, "-y", "-v", "error", "-i", str(src),
+    cmd = [FFMPEG, "-y", "-v", "error", *(hw.input_args if hw else ()), "-i", str(src),
            "-filter_complex", f"{vf};{af}",
-           "-map", "[v]", "-map", "[a]",
-           *enc, "-pix_fmt", "yuv420p",
-           "-c:a", "aac", "-b:a", "192k",
-           "-movflags", "+faststart"]
+           "-map", "[v]", "-map", "[a]"]
+    if hw:
+        cmd += list(hw.args)
+    else:
+        cmd += (SOFT_BEST if quality == "best" else SOFT_FAST)
+        cmd += ["-pix_fmt", "yuv420p"]
+    cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
     if fps:
         cmd += ["-r", f"{fps:g}"]
     cmd.append(str(out))

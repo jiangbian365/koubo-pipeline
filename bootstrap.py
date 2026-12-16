@@ -171,8 +171,15 @@ def main() -> int:
     if not has_ffmpeg():
         info()
         info("[警告] 未检测到 ffmpeg，导出环节会失败。")
-        info("       绿色包：把 ffmpeg.exe 和 ffprobe.exe 放进程序目录的 ffmpeg\\ 文件夹")
-        info("       已装 Python 环境： winget install Gyan.FFmpeg")
+        if os.name == "nt":
+            info("       绿色包：把 ffmpeg.exe 和 ffprobe.exe 放进程序目录的 ffmpeg\\ 文件夹")
+            info("       已装 Python 环境： winget install Gyan.FFmpeg")
+        else:
+            info("       把 ffmpeg 和 ffprobe 放进程序目录的 ffmpeg/ 文件夹")
+            info("       或系统包管理器安装：")
+            info("         Debian/Ubuntu: sudo apt install ffmpeg")
+            info("         Fedora/RHEL:   sudo dnf install ffmpeg")
+            info("         Arch:          sudo pacman -S ffmpeg")
         info()
         try:
             input("按回车继续（不装 ffmpeg 将无法导出），Ctrl+C 退出...")
@@ -191,7 +198,7 @@ def main() -> int:
     info(f"[5/5] 启动服务： {URL}")
     info()
     info("   · 浏览器会自动打开，没开就手动访问上面的地址")
-    info("   · 停止：按 Ctrl+C 或直接关掉本窗口")
+    info("   · 停止：按 Ctrl+C" + (" 或直接关掉本窗口" if os.name == "nt" else ""))
     info()
     if not no_browser:
         webbrowser.open(URL)

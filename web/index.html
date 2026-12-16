@@ -168,7 +168,9 @@
             <label class="f">字体</label>
             <select id="fontName">
               <option>Microsoft YaHei</option>
+              <option>Noto Sans CJK SC</option>
               <option>Source Han Sans SC</option>
+              <option>WenQuanYi Micro Hei</option>
               <option>SimHei</option>
               <option>楷体</option>
             </select>
@@ -250,6 +252,21 @@ fetch('/api/models').then(r=>r.json()).then(d=>{
     $('warn').textContent = '模型未下载：请先运行  python -m koubo.setup  （需约 230MB）';
   }
 });
+
+// 按平台选默认字幕字体：Linux 上雅黑不存在，会烧出方块
+fetch('/api/info').then(r=>r.json()).then(d=>{
+  const sel = $('fontName'), font = d.default_font;
+  if(!font) return;
+  if(![...sel.options].some(o=>o.value === font)){
+    sel.add(new Option(font));
+  }
+  sel.value = font;
+  if(d.platform && d.platform !== 'win32'){
+    $('warn').classList.remove('hidden');
+    $('warn').textContent = `当前系统：${d.platform}。字幕字体用 ${font}，`
+      + `若导出后中文显示为方块，请先安装中文字体（Debian/Ubuntu：sudo apt install fonts-noto-cjk）。`;
+  }
+}).catch(()=>{});
 
 // ---------- 上传 ----------
 const drop = $('drop'), fileInput = $('file');

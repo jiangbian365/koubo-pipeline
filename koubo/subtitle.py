@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import DEFAULT_FONT
 from .audio import Segment, map_time
 
 PUNCT_HEAVY = "。！？；…"
@@ -130,7 +131,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def to_ass(cues: list[Cue], width: int = 1080, height: int = 1920,
-           font: str = "Microsoft YaHei", font_size: int = 62, margin_v: int = 210,
+           font: str = DEFAULT_FONT, font_size: int = 62, margin_v: int = 210,
            margin_h: int = 60, outline: float = 3.0, shadow: float = 0.0,
            bold: int = 1, spacing: float = 0.5) -> str:
     head = ASS_HEAD.format(w=width, h=height, font=font, size=font_size, bold=bold,

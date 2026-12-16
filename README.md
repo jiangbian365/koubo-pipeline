@@ -16,15 +16,15 @@
 | 口癖清理 | 一键删掉整句「嗯/呃/那个」，句首口头禅按 token 时间戳精确切掉，相邻重复句标「疑似重复」等你确认 |
 | 拆条 | 打切片点，一次导出多条独立成片，每条字幕从 0 重新计时 |
 
-## 快速开始（Windows）
+## 快速开始
 
-### 方式一：下载绿色包（最省事，不用装任何东西）
+### 方式一：下载绿色包（Windows，最省事不用装任何东西）
 
 下载 [koubo-pipeline-win64.zip](https://github.com/jiangbian365/koubo-pipeline/releases/latest/download/koubo-pipeline-win64.zip)（约 280MB），解压到任意目录，双击 `run.bat`。
 
 不需要 Python、不需要 ffmpeg、不需要联网（模型和解释器都在包里）。
 
-### 方式二：从源码跑
+### 方式二：从源码跑（Windows）
 
 1. 装 Python 3.10+（勾选 Add Python to PATH）
 2. 装 ffmpeg：`winget install Gyan.FFmpeg`
@@ -40,6 +40,24 @@ python -m venv .venv
 .venv\Scripts\python -m koubo.setup      # 下载 SenseVoice 模型
 .venv\Scripts\python -m uvicorn app:app --host 127.0.0.1 --port 8765
 ```
+
+### 方式三：Linux
+
+```bash
+sudo apt install python3 python3-venv ffmpeg fonts-noto-cjk   # Debian/Ubuntu
+./run.sh
+```
+
+`run.sh` 会自动建 venv、装依赖、下模型，然后起服务。装完中文字体后，字幕默认字体是 `Noto Sans CJK SC`（前端会按平台自动切换，Windows 用微软雅黑）。
+
+硬件编码在 Linux 上走**两路探测**，都实跑一帧验证过才用：
+
+| 硬件 | 编码器 | 前提 |
+|---|---|---|
+| NVIDIA | `h264_nvenc` | 装好驱动，`nvidia-smi` 能跑 |
+| AMD / Intel 核显 | `h264_vaapi` | 有 `/dev/dri/renderD*`，当前用户在该设备上有读写权限 |
+
+都不满足就回落 `libx264`，结果一样，只是慢一些。VAAPI 需要把字幕在 CPU 上烧完再上传显卡，这条链路已经在滤镜里按 `format=nv12,hwupload` 接好了。
 
 ## 使用流程
 
@@ -66,7 +84,7 @@ xxx_剪辑决策.json           剪了哪些段、保留了哪些区间，可复
 | 最短气口 | 280ms | 短于这个的停顿不算气口，避免把字切开 |
 | 静音阈值 | 自动 | 按整条音频的能量分布自动算，也可手动拖 |
 | 每行字数 | 18 | 字幕断行长度 |
-| 画质 | 硬编 | 有独显走 nvenc/amf/qsv，没有自动回落 libx264 |
+| 画质 | 硬编 | Windows 走 nvenc/amf/qsv，Linux 走 nvenc/vaapi，都没有回落 libx264 |
 
 ## 关于视频编码
 

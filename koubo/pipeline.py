@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import DEFAULT_FONT
 from . import audio, edit, subtitle
 from .asr import SenseVoice
 
@@ -23,7 +24,7 @@ class Params:
     keep_pause_ms: int = 250      # 每处气口最多保留多少毫秒，0 = 全删
     max_chars: int = 18
     language: str = "zh"
-    font: str = "Microsoft YaHei"
+    font: str = DEFAULT_FONT
     font_size: int = 62
     margin_v: int = 210
     width: int = 1080

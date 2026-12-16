@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 import threading
 import uuid
@@ -52,6 +53,17 @@ def _params_from(payload: dict) -> Params:
 @app.get("/")
 def index():
     return FileResponse(ROOT / "web" / "index.html")
+
+
+@app.get("/api/info")
+def info():
+    """平台信息：前端用来决定默认字体、提示语。"""
+    return {
+        "platform": sys.platform,
+        "default_font": pipeline.DEFAULT_FONT,
+        "vaapi": render.has_vaapi(),
+        "ffmpeg": render.available_encoders(),
+    }
 
 
 @app.get("/api/encoders")
