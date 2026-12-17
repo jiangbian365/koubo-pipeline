@@ -43,8 +43,11 @@ python -m venv .venv
 
 ### 方式三：Linux
 
+下载 [koubo-pipeline-src.tar.gz](https://github.com/jiangbian365/koubo-pipeline/releases/latest/download/koubo-pipeline-src.tar.gz)，或直接 `git clone` 本仓库，效果一样。
+
 ```bash
 sudo apt install python3 python3-venv ffmpeg fonts-noto-cjk   # Debian/Ubuntu
+tar -xzf koubo-pipeline-src.tar.gz && cd koubo-pipeline
 ./run.sh
 ```
 
