@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from koubo import edit, filler, pipeline, render
+from koubo import checkup, edit, filler, pipeline, render
 from koubo.pipeline import Job, Params, WORK_ROOT
 
 ROOT = Path(__file__).resolve().parent
@@ -172,6 +172,17 @@ async def clean_fillers(job_id: str, payload: dict = Body(default=None)):
                          repeat=bool(payload.get("repeat", True)))
     job.outputs = []
     return {"clean": stats, "job": job.to_dict()}
+
+
+@app.get("/api/jobs/{job_id}/checkup")
+def run_checkup(job_id: str):
+    """发布前体检：敏感词、字幕可读性、结构、响度。"""
+    job = _get(job_id)
+    if job.progress.get("phase") in ("decode", "detect", "asr"):
+        raise HTTPException(409, "正在分析中，稍后再体检")
+    if not any(s.kind == "speech" for s in job.segments):
+        raise HTTPException(400, "还没有分析结果")
+    return checkup.run(job)
 
 
 @app.post("/api/jobs/{job_id}/export")
