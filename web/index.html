@@ -126,7 +126,13 @@
       <div class="bar"><i id="pbar"></i></div>
       <div class="phase" id="phase"></div>
       <video id="player" class="hidden" controls playsinline></video>
-      <audio id="playerAudio" controls></audio>
+      <audio id="playerAudio" controls preload="none"></audio>
+      <div id="previewRow" class="hidden" style="margin-top:10px">
+        <div style="font-size:11.5px;color:var(--dim);margin-bottom:4px">
+          剪后试听（画面仍是原视频，声音是剪后效果）
+        </div>
+        <audio id="previewAudio" controls preload="none"></audio>
+      </div>
     </div>
 
     <div class="row">
@@ -327,17 +333,29 @@ async function upload(file){
   xhr.send(fd);
 }
 
-// 有画面就用 <video>，纯音频用 <audio>
-function setupPlayer(){
-  const url = `/api/jobs/${job.id}/source`;
+// 有画面就用 <video> 播原视频，声音走剪后试听；纯音频直接播剪后
+let playerSig = '';
+function refreshPlayer(force){
+  if(!job || job.progress.phase !== 'done') return;
+  const segs = (job.segments || []).filter(s=>s.kind==='speech');
+  const sig = segs.map(s=>`${s.start.toFixed(2)}:${s.end.toFixed(2)}:${s.deleted?1:0}`).join('|');
+  if(!force && sig === playerSig) return;
+  playerSig = sig;
+
   const hasVideo = !!(job.info && job.info.has_video);
   const v = $('player'), a = $('playerAudio');
   if(hasVideo){
-    v.src = url; v.classList.remove('hidden'); a.classList.add('hidden');
+    if(!v.getAttribute('src')) v.src = `/api/jobs/${job.id}/source`;
+    v.classList.remove('hidden'); a.classList.add('hidden');
+    $('previewRow').classList.remove('hidden');
+    $('previewAudio').src = `/api/jobs/${job.id}/preview?t=${Date.now()}`;
   }else{
-    a.src = url; a.classList.remove('hidden'); v.classList.add('hidden');
+    a.src = `/api/jobs/${job.id}/preview?t=${Date.now()}`;
+    a.classList.remove('hidden'); v.classList.add('hidden');
+    $('previewRow').classList.add('hidden');
   }
 }
+function setupPlayer(){ refreshPlayer(true); }
 function media(){ return (job && job.info && job.info.has_video) ? $('player') : $('playerAudio'); }
 
 // ---------- 轮询 ----------
@@ -386,6 +404,7 @@ function render(){
   drawTimeline();
   renderRows();
   updateVideoModeUI();
+  refreshPlayer();
 }
 
 function updateVideoModeUI(){

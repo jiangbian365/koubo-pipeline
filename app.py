@@ -1,6 +1,7 @@
 """本地网页服务：上传 → 分析 → 调整 → 导出。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -221,6 +222,27 @@ def download(job_id: str, name: str):
     if not str(path).startswith(str((job.dir / "out").resolve())) or not path.exists():
         raise HTTPException(404, "文件不存在")
     return FileResponse(path, filename=name)
+
+
+@app.get("/api/jobs/{job_id}/preview")
+def preview(job_id: str):
+    """当前编辑状态下的剪后试听音频（16k 单声道，仅供试听）。"""
+    job = _get(job_id)
+    if not any(s.kind == "speech" for s in job.segments):
+        raise HTTPException(400, "还没有分析结果")
+    sig = hashlib.md5(json.dumps(
+        [[round(s.start, 3), round(s.end, 3), s.deleted] for s in job.segments]
+        + [job.params.keep_pause_ms]).encode()).hexdigest()[:10]
+    out = job.dir / f"preview_{sig}.wav"
+    if not out.exists():
+        try:
+            pipeline.preview_audio(job, out)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        for old in job.dir.glob("preview_*.wav"):
+            if old.name != out.name:
+                old.unlink(missing_ok=True)
+    return FileResponse(out, media_type="audio/wav")
 
 
 @app.get("/api/jobs/{job_id}/source")

@@ -33,7 +33,10 @@ _PURE_WORDS = tuple(sorted(set(_SINGLE) | set(_LEAD), key=len, reverse=True))
 _LEAD_WORDS = tuple(sorted(set(_LEAD), key=len, reverse=True))
 
 MIN_REST = 4        # 切完句首口癖后至少还剩这么多有效字，不足就整句保留
-REPEAT_RATIO = 0.82  # 相邻两句相似度阈值
+REPEAT_RATIO = 0.92  # 整句相似度阈值，紧一点避免「第一个/第二个功能」这种列举被误标
+REPEAT_COVER = 0.95  # 短句几乎完整出现在长句里（重说时多说了后半句）
+REPEAT_WINDOW = 2    # 和前面几句比，中间夹了个「嗯」也能对上
+MIN_REPEAT_LEN = 5   # 少于这么多有效字不判重复，避免短句互撞
 
 
 def _valid(text: str) -> str:
@@ -133,19 +136,32 @@ def _strip_lead(seg: Segment) -> bool:
     return True
 
 
-def _mark_repeat(segments: list[Segment]) -> int:
-    """相邻两句高度相似 → 标「疑似重复」。"""
-    prev_text = ""
+def _similar(a: str, b: str) -> bool:
+    """a、b 是否算同一句的重说。"""
+    if len(a) < MIN_REPEAT_LEN or len(b) < MIN_REPEAT_LEN:
+        return False
+    sm = difflib.SequenceMatcher(None, a, b)
+    if sm.ratio() >= REPEAT_RATIO:
+        return True
+    # 重说时常多说了后半句：短句的绝大部分都能在长句里对上
+    matched = sum(m.size for m in sm.get_matching_blocks())
+    return matched / min(len(a), len(b)) >= REPEAT_COVER
+
+
+def mark_repeats(segments: list[Segment]) -> int:
+    """和前面几句高度相似 → 标「疑似重复」。只标记，不删。"""
+    recent: list[str] = []
     count = 0
     for seg in segments:
         if seg.kind != "speech" or seg.deleted:
             continue
         cur = _valid(seg.text or "")
-        if len(cur) >= 4 and len(prev_text) >= 4:
-            if difflib.SequenceMatcher(None, prev_text, cur).ratio() >= REPEAT_RATIO:
-                seg.flag = "repeat"
-                count += 1
-        prev_text = cur
+        if any(_similar(t, cur) for t in recent):
+            seg.flag = "repeat"
+            count += 1
+        recent.append(cur)
+        if len(recent) > REPEAT_WINDOW:
+            recent.pop(0)
     return count
 
 
@@ -171,5 +187,5 @@ def clean(segments: list[Segment], level: str = "safe", repeat: bool = True) -> 
             stats["head"] += 1
 
     if repeat:
-        stats["repeat"] = _mark_repeat(segments)
+        stats["repeat"] = mark_repeats(segments)
     return stats

@@ -221,37 +221,64 @@ def detect(samples: np.ndarray, sr: int, silence_db: float | None = None,
     return segs, thr
 
 
-def plan_ranges(segments: list[Segment], keep_pause_ms: int = 250) -> list[tuple[float, float]]:
-    """把未删除的语段拼起来，每处气口最多保留 keep_pause_ms。
+SPEECH_PAD_SEC = 0.06  # 每段首尾各外扩 60ms，防止把字头字尾一起切掉
 
-    keep_pause_ms=0 表示气口全删；默认 250ms 保留呼吸感。
-    保留的静音一半贴在上一段尾、一半贴在下一段头，拼接后正好等于保留值。
+
+def plan_ranges(segments: list[Segment], keep_pause_ms: int = 250) -> list[tuple[float, float]]:
+    """把未删除的语段拼起来。
+
+    两条规则：
+    - 段首尾各外扩 SPEECH_PAD_SEC，防止把字头字尾一起切掉
+    - 被删除的语段是禁区：外扩不越过它，气口也不跨过它。
+      否则删掉的内容会从相邻段的边缘漏回来，听起来就是「没剪干净」。
     """
-    segs = [s for s in segments if s.kind == "speech" and not s.deleted]
-    if not segs:
+    kept = [s for s in segments if s.kind == "speech" and not s.deleted]
+    if not kept:
         return []
 
+    kept.sort(key=lambda s: s.start)
     merged: list[list[float]] = []
-    for s in segs:
-        a, b = s.start, s.end
-        if merged and a <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], b)
+    for s in kept:
+        if merged and s.start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], s.end)
         else:
-            merged.append([a, b])
+            merged.append([s.start, s.end])
 
+    deleted = [(s.start, s.end) for s in segments
+               if s.kind == "speech" and s.deleted]
+    total = max((s.end for s in segments), default=0.0)
     cap = max(0.0, keep_pause_ms / 1000.0)
+    pad = SPEECH_PAD_SEC
+    orig = [list(x) for x in merged]
+
+    for i in range(len(orig)):
+        lo = orig[i - 1][1] if i > 0 else 0.0
+        for da, db in deleted:
+            if db <= orig[i][0] + 1e-6:
+                lo = max(lo, db)
+        hi = orig[i + 1][0] if i + 1 < len(orig) else total
+        for da, db in deleted:
+            if da >= orig[i][1] - 1e-6:
+                hi = min(hi, da)
+        a2 = max(orig[i][0] - pad, lo)
+        b2 = min(orig[i][1] + pad, hi)
+        merged[i] = [a2, b2] if b2 > a2 else list(orig[i])
+
     for i in range(len(merged) - 1):
-        gap = merged[i + 1][0] - merged[i][1]
-        if gap <= 0:
+        g0, g1 = merged[i][1], merged[i + 1][0]
+        if g1 <= g0:
             continue
-        half = min(gap, cap) / 2.0
+        if any(da < g1 - 1e-6 and db > g0 + 1e-6 for da, db in deleted):
+            continue  # 这段间隔里有删掉的内容，不保留气口
+        half = min(g1 - g0, cap) / 2.0
         merged[i][1] += half
         merged[i + 1][0] -= half
+
     return [(round(a, 4), round(b, 4)) for a, b in merged]
 
 
 def apply_ranges(samples: np.ndarray, sr: int, ranges: list[tuple[float, float]],
-                 fade_ms: int = 8) -> tuple[np.ndarray, list[dict]]:
+                 fade_ms: int = 15) -> tuple[np.ndarray, list[dict]]:
     """按区间裁剪并拼接，返回 (新音频, 时间映射表)。"""
     fade = max(1, int(sr * fade_ms / 1000))
     chunks: list[np.ndarray] = []

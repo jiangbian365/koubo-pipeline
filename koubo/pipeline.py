@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import DEFAULT_FONT
-from . import audio, edit, subtitle
+from . import audio, edit, filler, subtitle
 from .asr import SenseVoice
 
 WORK_ROOT = Path(__file__).resolve().parent.parent / "work"
@@ -118,8 +118,29 @@ def analyze(job: Job, params: Params | None = None) -> Job:
         report("asr", 20 + 75 * done / max(1, total), f"识别 {done}/{total}")
 
     model.transcribe(samples, 16000, segs, on_progress=on_progress)
-    report("done", 100, "分析完成")
+    repeated = filler.mark_repeats(segs)
+    if repeated:
+        report("done", 100, f"分析完成，发现 {repeated} 处疑似重复")
+    else:
+        report("done", 100, "分析完成")
     return job
+
+
+PREVIEW_SR = 16000
+
+
+def preview_audio(job: Job, dest: Path) -> Path:
+    """按当前语段裁一份试听音频。
+
+    降到 16k 单声道只为让浏览器快点加载完，音质不代表成片。
+    """
+    ranges = audio.plan_ranges(job.segments, keep_pause_ms=job.params.keep_pause_ms)
+    if not ranges:
+        raise ValueError("所有语段都被删除了，至少要保留一段")
+    samples, sr = audio.decode_native(job.src, PREVIEW_SR)
+    cut, _ = audio.apply_ranges(samples, sr, ranges)
+    audio.write_wav(dest, cut, sr)
+    return dest
 
 
 def export(job: Job, cover: Path | None = None, want_mp4: bool = False,
